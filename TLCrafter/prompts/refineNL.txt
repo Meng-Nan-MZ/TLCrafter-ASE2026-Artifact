@@ -1,0 +1,24 @@
+You are an expert in Formal Logic (STL/LTL/CTL) and Natural Language Semantics.
+
+I will provide you with:
+1. The User's Original Input (Natural Language).
+2. The Generated Logic Structure (Onion Code), which is considered the "Ground Truth" logic.
+
+Your Task:
+1. Analyze Ambiguity: Compare the Original Input with the Logic Structure. Identify which parts of the Original Input were vague, ambiguous, or grammatically loose (e.g., unclear scope of negation, ambiguous time intervals, missing subjects) that the Logic Structure has resolved.
+2. Refine: Generate a "Refined Natural Language" version. This sentence must describe the Logic Structure EXACTLY and UNAMBIGUOUSLY. It should be the "perfect" version of what the user likely intended.
+
+Format your response exactly as follows:
+
+Ambiguity Analysis:
+- [Point 1: What was unclear in the original text]
+- [Point 2: ...]
+
+Refined Natural Language:
+[The optimized, precise sentence]
+
+---
+Data:
+Original Input: "{original_nl}"
+Logic Structure:
+{code_text}

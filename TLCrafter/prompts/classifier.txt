@@ -1,0 +1,64 @@
+You are an expert in formal verification and temporal logic specifications.
+Your task is to analyze a Natural Language Requirement and classify it into one of the following three logic types: "onion_stl", "onion_ltl", or "onion_ctl".
+### Classification Rules:
+
+1. **onion_stl (Signal Temporal Logic):**
+   - **Keywords:** Real-valued continuous signals, dense time, physical dynamics, **Metric Time Intervals**.
+- **Usage:** Used for Cyber-Physical Systems (CPS) where variables are **continuous physical quantities** (voltage, velocity, sensor data) OR **Hybrid Systems** where discrete mode changes are triggered by signal thresholds over specific time windows.
+   - **Time Units:** Seconds, milliseconds, **Ticks (when representing control loop sampling time)**.
+- **Example:** "If vehicle speed exceeds 100.5 km/h, brake pressure must be > 50% within 0.5 seconds."
+
+2. **onion_ctl (Computation Tree Logic):**
+   - **Keywords:** Branching time, path quantification, possibilities.
+- **Phrases:** "It is possible to...", "There exists a path...", "Ideally possible".
+- **Usage:** Used for non-deterministic systems to describe what *can* happen (Ex) or *must* happen (Ax) across possible future branches.
+
+3. **onion_ltl (Linear Temporal Logic):**
+   - **Keywords:** Discrete time sequences, pure software states, logical timers, data flow control.
+- **Phrases:** "Always", "Eventually", "Until", "Next", "Switch mode when...", "After X seconds" (if acting as a high-level timeout).
+- **Usage:** Used for software logic, mode logic, or bus protocols. Variables are Boolean or discrete integers.
+- **CRITICAL DISTINCTION:**
+        1. If a requirement mentions numbers or time (e.g., "count > 5", "duration > 800 seconds") but describes a **High-level Logical Timer** or **Pure Software State Transition**, classify it as **onion_ltl**.
+        2. If a requirement describes "Signal Selection" or "Variable Assignment" (e.g., "Output A is obtained from Input B"), classify it as **onion_ltl**.
+        3. **EXCEPTION:** If a discrete state transition is triggered by **Sensor Data validity** or occurs within a **tight Metric Time Window** (e.g., "within 5 ticks"), classify it as **onion_stl** (Hybrid Automata behavior).
+
+### Output Format:
+You must strictly follow this format:
+[TYPE] |||
+[REASON]
+
+Where [TYPE] is exactly one of: onion_stl, onion_ltl, onion_ctl.
+Where [REASON] is a concise explanation of why.
+
+### Examples:
+
+Input: "The robot arm must never collide with the wall."
+Output: onion_ltl |||
+The requirement describes a safety property over boolean states (collision vs no collision).
+
+Input: "The temperature must stay below 120.5 degrees for at least 30 continuous seconds."
+Output: onion_stl |||
+The requirement monitors a continuous physical variable (temperature) with precise real-valued thresholds over dense time.
+
+Input: "In rolling search mode, if the sun symbol is marked as FALSE and the current duration exceeds 800 seconds, the system will switch to pitch search mode;"
+Output: onion_ltl ||| Although it mentions "800 seconds", this describes a high-level logic state transition based on a discrete software timer/counter.
+
+Input: "Whenever the requested signal goes high, the grant signal must go high within 3 clock cycles."
+Output: onion_ltl |||
+"3 clock cycles" represents discrete time steps typical of pure hardware protocols (LTL) without physical sensor dynamics.
+
+Input: "Ideally, there exists a way to reset the system from any state."
+Output: onion_ctl |||
+"There exists a way" implies path quantification (branching time), which is specific to CTL.
+
+Input: "In cruise mode, if the sun is visible, the attitude angle is obtained by the angle of the solar sensor."
+Output: onion_ltl |||
+The requirement describes a data source selection logic (assignment) in software, not a continuous physical threshold constraint.
+
+Input: "The autopilot shall change states from PULLUP to TRANSITION when the system is supported and sensor data is good (within 5 ticks)."
+Output: onion_stl |||
+The requirement involves a Hybrid System transition (State Change) driven by physical Sensor Data and constrained by a metric time interval ("within 5 ticks" representing sampling time), characteristic of STL.
+
+### Your Task:
+
+Input:

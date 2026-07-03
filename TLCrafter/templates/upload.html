@@ -1,0 +1,708 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+<style>
+    html, body {
+        height: 100%;
+        overflow: hidden !important; /* 关键：禁用全局滚动 */
+    }
+
+    /* 复用 home.html 的宽度样式 */
+    .container-custom {
+        max-width: 85%;
+        margin: 0 auto;
+        padding: 10px;
+    }
+
+    .dashboard-panel {
+        background: white;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        min-height: 88vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .upload-area {
+        border: 2px dashed #ced4da;
+        border-radius: 10px;
+        background-color: #f8f9fa;
+        transition: all 0.3s ease;
+        cursor: pointer;
+        position: relative;
+        height: 120px;
+        display: flex;
+        flex-direction: row;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .upload-area:hover {
+        background-color: #e9ecef;
+        border-color: #adb5bd;
+    }
+
+    .upload-area.drag-over {
+        border-color: #0d6efd;
+        background-color: #e9ecef;
+        transform: scale(1.005); /* 微调缩放幅度 */
+    }
+
+    .upload-icon {
+        font-size: 2.5rem;
+        color: #6c757d;
+        transition: color 0.3s;
+        margin-right: 1.5rem; /* 图标和文字的间距 */
+    }
+
+    .upload-area.drag-over .upload-icon {
+        color: #0d6efd;
+    }
+
+    #fileInput { display: none; }
+
+    .file-info-card {
+        display: none;
+        background-color: transparent; /* 去掉背景色，融入拖拽框 */
+        padding: 0 20px;
+        width: 100%;
+        height: 100%;
+        /* 移除边框和阴影，看起来更像嵌入在框内 */
+        border: none;
+        box-shadow: none;
+    }
+
+    /* --- 新增：结果展示区样式 --- */
+
+    /* 标题栏 (复刻 Home 风格) */
+    .panel-title-bar {
+        height: 50px;
+        padding: 8px 15px;
+        border: 1px solid #ddd; /* 增加边框以闭合 */
+        border-bottom: 1px solid #eee;
+        background: #f1f1f1;
+        font-weight: 600;
+        border-radius: 6px 6px 0 0; /* 上方圆角 */
+        font-size: 0.95rem;
+    }
+
+    /* 列表内容容器 */
+    .result-box {
+        height: 50vh; /* 固定高度，内部滚动 */
+        overflow-y: auto;
+        border: 1px solid #ddd;
+        border-top: none; /* 顶部无边框，与标题栏衔接 */
+        background: #fff;
+        border-radius: 0 0 6px 6px; /* 下方圆角 */
+        font-size: 0.9rem;
+    }
+
+    /* 列表项样式 */
+    .list-item {
+        padding: 12px;
+        border-bottom: 1px solid #f0f0f0;
+        transition: background-color 0.2s;
+        cursor: pointer;
+        line-height: 1.5;
+    }
+
+    .list-item:last-child {
+        border-bottom: none;
+    }
+
+    .list-item:hover {
+        background-color: #f8f9fa;
+    }
+
+    /* 选中某一行的高亮样式 (为后续联动做准备) */
+    .list-item.active {
+        background-color: #e7f1ff;
+        border-left: 4px solid #0d6efd;
+    }
+
+    /* 代码/公式字体 */
+    .font-monospace {
+        font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        color: #d63384; /* 类似 Bootstrap 的 code 颜色 */
+    }
+</style>
+
+<div class="container-custom mt-3">
+    <div class="dashboard-panel p-4">
+        <div class="d-flex justify-content-between align-items-center mb-4 border-bottom pb-2">
+            <div>
+                <h3 class="m-0"><i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i>Batch Requirement Processing</h3>
+                <small class="text-muted">Upload PDF -> Parse -> Auto-Detect -> Generate</small>
+            </div>
+            <a href="/" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Back to Home
+            </a>
+        </div>
+
+        <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-start">
+            <div id="dropZone" class="upload-area w-100" onclick="document.getElementById('fileInput').click()">
+
+                <div id="uploadPrompt" class="d-flex align-items-center justify-content-center w-100">
+                    <i class="bi bi-cloud-arrow-up upload-icon"></i>
+                    <div class="text-start">
+                        <h5 class="fw-normal mb-1">Drag & Drop PDF here</h5>
+                        <div class="text-muted small">
+                            or click to browse <span class="badge bg-light text-secondary border ms-2">PDF only</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="fileDisplay" class="file-info-card align-items-center justify-content-between">
+
+                    <div class="d-flex align-items-center" style="min-width: 0;"> <i class="bi bi-file-earmark-pdf-fill text-danger fs-1 me-3"></i>
+                        <div class="text-start text-truncate">
+                            <h5 class="mb-0 text-truncate" id="fileName">filename.pdf</h5>
+                            <small class="text-muted" id="fileSize">0 KB</small>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center ms-3">
+                        <button id="btnStart" class="btn btn-primary px-4 me-3 shadow-sm" onclick="startProcessing(event)">
+                            <i class="bi bi-gear-wide-connected me-2"></i>Extract
+                        </button>
+
+                        <button class="btn btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center"
+                                style="width: 38px; height: 38px;"
+                                onclick="removeFile(event)"
+                                title="Remove file">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <input type="file" id="fileInput" accept="application/pdf" onchange="handleFiles(this.files)">
+            </div>
+
+            <div id="progressArea" class="w-100 mt-3" style="max-width: 600px; display: none;">
+               <div class="d-flex justify-content-between mb-1">
+                    <span id="progressStatus">Uploading...</span>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="progress" style="height: 10px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                </div>
+            </div>
+
+
+            <div id="resultsSection" class="row w-100 mt-4 gx-3">
+                <div class="col-md-6 mb-3">
+                    <div class="d-flex justify-content-between align-items-center panel-title-bar">
+                        <div>
+                            <span class="me-3"><i class="bi bi-list-task me-2 text-primary"></i>Extracted Requirements</span>
+                             <span class="badge bg-secondary rounded-pill" id="reqCount">0</span>
+                        </div>
+                        <div>
+                            <button id="btnGenerateLogic"
+                                        class="btn btn-sm btn-primary shadow-sm py-1 px-2"
+                                        style="font-size: 0.85rem;"
+                                        disabled
+                                        onclick="runBatchGeneration()">
+                                  Generate Logic
+                                </button>
+                        </div>
+                    </div>
+                    <div class="result-box" id="reqList">
+                        <div id="reqPlaceholder" class="text-center text-muted mt-5 pt-5">
+                            <i class="bi bi-file-earmark-text display-4 mb-3" style="opacity: 0.3"></i>
+                            <p>Upload a PDF to view requirements.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6 mb-3">
+                    <div class="d-flex justify-content-between align-items-center panel-title-bar">
+                        <span class="me-3"><i class="bi bi-code-square me-2 text-success"></i>Generated Specifications</span>
+                        <button id="btnExport" class="btn btn-sm btn-outline-dark py-0" style="font-size: 0.8rem;" onclick="exportResults()" disabled>
+                            <i class="bi bi-download"></i> Export
+                        </button>
+                    </div>
+                    <div class="result-box bg-light" id="specList">
+                        <div id="specPlaceholder" class="text-center text-muted mt-5 pt-5">
+                            <i class="bi bi-cpu display-4 mb-3" style="opacity: 0.3"></i>
+                            <p>Formal specifications will appear here.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content" style="height: 85vh;">
+            <div class="modal-header bg-light py-2">
+                <h5 class="modal-title fs-6 fw-bold text-primary">
+                    Logic Structure Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0 d-flex flex-column" style="overflow: hidden;">
+                <div class="p-3 border-bottom bg-white">
+                    <label class="small text-muted fw-bold mb-1">Final Formula:</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-light"><i class="bi bi-code-slash"></i></span>
+                        <input type="text" id="modal-formula" class="form-control font-monospace text-success" readonly>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-grow-1" style="min-height: 0;">
+                    <div class="w-50 border-end d-flex flex-column">
+                        <div class="p-2 bg-light border-bottom small fw-bold text-muted">
+                            OnionL Syntax Tree
+                        </div>
+                        <textarea id="modal-tree-code" class="form-control border-0 flex-grow-1 font-monospace p-3"
+                                  style="resize: none; background: #fdfdfd;" readonly></textarea>
+                    </div>
+
+                    <div class="w-50 d-flex flex-column">
+                        <div class="p-2 bg-light border-bottom small fw-bold text-muted">
+                            Visualization
+                        </div>
+                        <div class="flex-grow-1 d-flex justify-content-center align-items-center bg-white" style="overflow: auto;">
+                            <div id="modal-mermaid" class="w-100 h-100 d-flex justify-content-center align-items-center">
+                                </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    // --- 变量定义 ---
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const uploadPrompt = document.getElementById('uploadPrompt');
+    const fileDisplay = document.getElementById('fileDisplay');
+    const fileNameEl = document.getElementById('fileName');
+    const fileSizeEl = document.getElementById('fileSize');
+
+    let selectedFile = null;
+    let currentReqList = []; // 新增：用于暂存解析出的需求列表
+
+    // --- 拖拽事件 ---
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+        dropZone.addEventListener(eventName, (e) => { e.preventDefault(); e.stopPropagation(); }, false);
+    });
+    ['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, () => dropZone.classList.add('drag-over'), false));
+    ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, () => dropZone.classList.remove('drag-over'), false));
+    dropZone.addEventListener('drop', (e) => handleFiles(e.dataTransfer.files), false);
+
+    // --- 文件处理 ---
+    function handleFiles(files) {
+        if (files.length > 0) {
+            const file = files[0];
+            if (file.type !== 'application/pdf') { alert("Only PDF files allowed!"); return; }
+            selectedFile = file;
+            updateUI(file);
+        }
+    }
+
+    function updateUI(file) {
+        uploadPrompt.style.display = 'none';
+        fileDisplay.style.display = 'flex';
+        fileNameEl.textContent = file.name;
+        let size = file.size / 1024;
+        fileSizeEl.textContent = (size > 1024 ? (size/1024).toFixed(2)+" MB" : size.toFixed(2)+" KB");
+
+        // 重置状态
+        resetUIState();
+    }
+
+    function removeFile(e) {
+        if (e) e.stopPropagation();
+        selectedFile = null;
+        fileInput.value = '';
+        uploadPrompt.style.display = 'flex';
+        fileDisplay.style.display = 'none';
+        document.getElementById('progressArea').style.display = 'none';
+        resetUIState();
+
+        // 清空列表
+        document.getElementById('reqList').innerHTML = '<div id="reqPlaceholder" class="text-center text-muted mt-5 pt-5"><i class="bi bi-file-earmark-text display-4 mb-3" style="opacity: 0.3"></i><p>Upload a PDF to view requirements.</p></div>';
+        document.getElementById('reqCount').innerText = '0';
+        document.getElementById('specList').innerHTML = '<div id="specPlaceholder" class="text-center text-muted mt-5 pt-5"><i class="bi bi-cpu display-4 mb-3" style="opacity: 0.3"></i><p>Formal specifications will appear here.</p></div>';
+    }
+
+    function resetUIState() {
+        const btnStart = document.getElementById('btnStart');
+        const btnGen = document.getElementById('btnGenerateLogic');
+
+        //  重置左侧的主上传/解析按钮
+        if (btnStart) {
+            btnStart.disabled = false;
+            btnStart.innerHTML = '<i class="bi bi-gear-wide-connected me-2"></i>Generate';
+        }
+
+        // 重置右侧的生成逻辑按钮
+        if (btnGen) {
+            btnGen.disabled = true;
+            btnGen.innerHTML = 'Generate Logic';
+            btnGen.classList.remove('animate__animated', 'animate__pulse');
+        }
+
+        currentReqList = [];
+    }
+
+    // ==========================================
+    // 阶段一：上传 PDF 并解析需求 (Backend: /parse_pdf)
+    // ==========================================
+    function startProcessing(e) {
+        if (e) e.stopPropagation();
+        if (!selectedFile) return;
+
+        // 1. UI 锁定
+        const btn = document.getElementById('btnStart');
+        const originalBtnHTML = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Parsing...';
+
+        const progressArea = document.getElementById('progressArea');
+        const progressBar = progressArea.querySelector('.progress-bar');
+        const progressStatus = document.getElementById('progressStatus');
+
+        progressArea.style.display = 'block';
+        progressBar.style.width = '0%';
+        progressStatus.innerText = "Uploading...";
+
+        // 2. 发起请求
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/parse_pdf', true);
+
+        xhr.upload.onprogress = function(e) {
+            if (e.lengthComputable) {
+                const percent = Math.round((e.loaded / e.total) * 100);
+                progressBar.style.width = percent + '%';
+                document.getElementById('progressPercent').innerText = percent + '%';
+                if(percent === 100) progressStatus.innerText = "AI Analyzing Requirements...";
+            }
+        };
+
+        xhr.onload = function() {
+            if (xhr.status === 200) {
+                try {
+                    const data = JSON.parse(xhr.responseText);
+                    if (data.status === 'success') {
+                        // === 解析成功 ===
+                        currentReqList = data.requirements; // 暂存数据
+
+                        // 1. 渲染左侧列表
+                        renderRequirements(currentReqList);
+
+                        // 2. 隐藏进度条 (任务完成)
+                        progressArea.style.display = 'none';
+
+                        // 3. 恢复上传按钮，启用生成逻辑按钮
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="bi bi-check-lg me-2"></i>Parsed';
+                        setTimeout(() => btn.innerHTML = originalBtnHTML, 2000); // 2秒后复原
+
+                        const btnGen = document.getElementById('btnGenerateLogic');
+                        btnGen.disabled = false;
+                        // 加个动画提示用户可以点击了
+                        btnGen.classList.add('animate__animated', 'animate__pulse');
+
+                    } else {
+                        alert('Error: ' + data.message);
+                        resetAfterError();
+                    }
+                } catch (err) {
+                    alert("Invalid response from server.");
+                    resetAfterError();
+                }
+            } else {
+                alert('Server Error: ' + xhr.status);
+                resetAfterError();
+            }
+        };
+
+        xhr.onerror = () => { alert('Network Error'); resetAfterError(); };
+        xhr.send(formData);
+
+        function resetAfterError() {
+            progressArea.style.display = 'none';
+            btn.disabled = false;
+            btn.innerHTML = originalBtnHTML;
+        }
+    }
+
+    // 批量生成逻辑 (点击标题栏按钮触发)
+    async function runBatchGeneration() {
+        if (currentReqList.length === 0) return;
+
+        // 1. UI 准备：锁定按钮
+        const btnGen = document.getElementById('btnGenerateLogic');
+        btnGen.disabled = true;
+        btnGen.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Processing Batch...';
+
+        const specContainer = document.getElementById('specList');
+        specContainer.innerHTML = ''; // 清空旧结果
+
+        // 2. UI 准备：预先渲染右侧的占位符 (Loading状态)
+        // 这样用户知道系统正在处理哪些条目
+        currentReqList.forEach((req, i) => {
+            const row = document.createElement('div');
+            row.className = 'list-item font-monospace text-muted';
+            row.id = `spec-item-${i}`;
+            // 初始显示 Loading
+            row.innerHTML = `<div class="d-flex align-items-center"><span class="spinner-border spinner-border-sm me-2 text-primary"></span> Waiting for server...</div>`;
+            row.onclick = () => highlightRow(i);
+            specContainer.appendChild(row);
+        });
+
+        // 3. 构造批量请求数据
+        // 注意：currentReqList 已经是用户删除过后的干净列表
+        const payload = {
+            requirements: currentReqList,
+            model: "deepseek-v3", // 这里的配置可以根据实际 input 动态获取
+            prompt_type: "onion_stl"
+        };
+
+        try {
+            // 4. 发送单次请求到后端
+            const response = await fetch('/batch_generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await response.json();
+
+            if (data.status === 'success') {
+                const results = data.results;
+
+                // 5. 遍历结果并更新 UI
+                results.forEach((res, i) => {
+                    const resultDiv = document.getElementById(`spec-item-${i}`);
+                    const reqDiv = document.getElementById(`req-item-${i}`);
+
+                    if (resultDiv) {
+                        // 移除 text-muted 类，变为正常黑色
+                        resultDiv.className = 'list-item font-monospace text-dark';
+
+                        if (res.status === 'success') {
+                            // 成功显示：结果 + 详情按钮
+                            resultDiv.innerHTML = `
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <div class="text-truncate me-2">
+                                        <span class="text-success small fw-bold me-2">[${i+1}]</span>
+                                        ${escapeHtml(res.formula)}
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-info py-0 flex-shrink-0"
+                                            style="width: 80px; height: 30px;"
+                                            onclick="viewDetails(${res.id})"
+                                            title="View Structure & Graph">
+                                        <i class="bi bi-eye"></i> View
+                                    </button>
+                                </div>
+                            `;
+                            // 标记左侧对应项为成功 (绿色边框)
+                            if (reqDiv) reqDiv.classList.add('border-start', 'border-4', 'border-success');
+                        } else {
+                            // 失败显示红色错误
+                            resultDiv.innerHTML = `<span class="text-danger small fw-bold me-2">[${i+1}]</span> <i class="bi bi-exclamation-triangle"></i> ${escapeHtml(res.formula)}`;
+                            if (reqDiv) reqDiv.classList.add('border-start', 'border-4', 'border-danger');
+                        }
+                    }
+                });
+
+                // 全部完成状态
+                btnGen.innerHTML = '<i class="bi bi-check-all me-1"></i> Batch Completed';
+                document.getElementById('btnExport').disabled = false;
+
+            } else {
+                alert("Server Error: " + (data.message || "Unknown error"));
+                btnGen.innerHTML = 'Generate Logic';
+                btnGen.disabled = false;
+            }
+
+        } catch (err) {
+            console.error(err);
+            alert("Network Error during batch processing.");
+            btnGen.innerHTML = 'Generate Logic';
+            btnGen.disabled = false;
+        }
+    }
+
+    // 渲染左侧需求列表
+    function renderRequirements(reqList) {
+        const container = document.getElementById('reqList');
+        const countBadge = document.getElementById('reqCount');
+
+        container.innerHTML = '';
+        countBadge.innerText = reqList.length;
+
+        if (reqList.length === 0) {
+            container.innerHTML = '<div class="text-center text-muted mt-5 pt-5"><p>No requirements found.</p></div>';
+            return;
+        }
+
+        reqList.forEach((req, i) => {
+            const div = document.createElement('div');
+            div.className = 'list-item d-flex justify-content-between align-items-start'; // Flex 布局
+            div.id = `req-item-${i}`;
+
+            // 左侧：序号 + 内容
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'd-flex text-start flex-grow-1 me-2';
+            contentDiv.onclick = () => highlightRow(i); // 点击内容才高亮
+            contentDiv.innerHTML = `
+                <span class="badge bg-light text-dark border me-2 flex-shrink-0" style="height:fit-content; margin-top:2px;">${i+1}</span>
+                <span style="word-break: break-word;">${req}</span>
+            `;
+
+            // 右侧：删除按钮
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn btn-link text-danger p-0 ms-2';
+            delBtn.style.textDecoration = 'none';
+            delBtn.innerHTML = '<i class="bi bi-trash"></i>';
+            delBtn.title = "Delete this item";
+            delBtn.onclick = (e) => deleteRequirement(i, e); // 绑定删除事件
+
+            div.appendChild(contentDiv);
+            div.appendChild(delBtn);
+            container.appendChild(div);
+        });
+    }
+
+    // 删除单条需求
+    function deleteRequirement(index, event) {
+        // 阻止事件冒泡，防止触发高亮
+        if (event) event.stopPropagation();
+
+        if (!confirm("Remove this requirement?")) return;
+
+        // 1. 从全局数组中移除
+        currentReqList.splice(index, 1);
+
+        // 2. 重新渲染列表 (以更新序号和ID)
+        renderRequirements(currentReqList);
+
+        // 3. 如果右侧已经生成了结果，也应该同步清空或标记失效
+        // 简单起见，我们清空右侧，要求用户重新点击 Generate
+        document.getElementById('specList').innerHTML = '<div class="text-center text-muted mt-5 pt-5"><p>List changed. Please regenerate.</p></div>';
+
+        // 重置生成按钮状态
+        const btnGen = document.getElementById('btnGenerateLogic');
+        btnGen.disabled = false;
+        btnGen.innerHTML = 'Generate Logic';
+    }
+
+    function highlightRow(idx) {
+        document.querySelectorAll('.list-item').forEach(e => e.classList.remove('active'));
+        const l = document.getElementById(`req-item-${idx}`);
+        const r = document.getElementById(`spec-item-${idx}`);
+        if(l) l.classList.add('active');
+        if(r) r.classList.add('active');
+    }
+
+    function escapeHtml(text) {
+        if(!text) return "";
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // 导出批量生成结果
+    function exportResults() {
+        // 直接访问后端接口，浏览器会自动触发下载行为
+        window.location.href = "/export_results";
+
+        // 可选：给个简单的反馈
+        const btn = document.getElementById('btnExport');
+        const originalHtml = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check"></i> Downloading';
+        setTimeout(() => {
+            btn.innerHTML = originalHtml;
+        }, 2000);
+    }
+
+    async function viewDetails(index) {
+        // 1. 显示 Modal 并置为 Loading 状态
+        const modalEl = document.getElementById('detailModal');
+        const modal = new bootstrap.Modal(modalEl);
+
+        document.getElementById('modal-formula').value = "Loading...";
+        document.getElementById('modal-tree-code').value = "Loading intermediate structure...";
+        document.getElementById('modal-mermaid').innerHTML = '<div class="spinner-border text-primary" role="status"></div>';
+
+        modal.show();
+
+        try {
+            // 2. 从后端全局缓存获取数据
+            const res = await fetch(`/get_cache_item/${index}`);
+            const json = await res.json();
+
+            if (json.status !== 'success') {
+                alert("Data not found in cache (maybe expired). Please regenerate.");
+                return;
+            }
+
+            const data = json.data; // {nl, type, tree, formula}
+
+            // 3. 填充文本数据
+            document.getElementById('modal-formula').value = data.formula;
+            document.getElementById('modal-tree-code').value = data.tree;
+
+            // 4. 请求 Mermaid 渲染代码
+            // 注意：这里复用你现有的 render_mermaid 接口
+            const merRes = await fetch('/render_mermaid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    tree_text: data.tree,
+                    prompt_type: data.type
+                })
+            });
+
+            const merJson = await merRes.json();
+
+            if (merJson.status === 'success') {
+                // 5. 渲染图表
+                renderMermaidInModal(merJson.mermaid_code);
+            } else {
+                document.getElementById('modal-mermaid').innerHTML = `<p class="text-danger">Visualization Error: ${merJson.message}</p>`;
+            }
+
+        } catch (e) {
+            console.error(e);
+            document.getElementById('modal-tree-code').value = "Error loading details.";
+        }
+    }
+
+    // 独立的 Mermaid 渲染函数
+    function renderMermaidInModal(graphDefinition) {
+        const element = document.getElementById('modal-mermaid');
+        element.innerHTML = ""; // 清空 Loading
+
+        // 使用 mermaid API 生成 SVG
+        // 这里的 id 必须唯一
+        const uniqueId = "mermaid-svg-" + Date.now();
+
+        mermaid.render(uniqueId, graphDefinition).then(result => {
+            element.innerHTML = result.svg;
+            // 调整 SVG 样式使其自适应
+            const svg = element.querySelector('svg');
+            if(svg) {
+                svg.style.height = "100%";
+                svg.style.width = "100%";
+                svg.style.maxWidth = "none";
+            }
+        });
+    }
+
+    // 初始化 Mermaid
+    document.addEventListener("DOMContentLoaded", function() {
+        mermaid.initialize({ startOnLoad: false, theme: 'default' });
+    });
+</script>
+
+{% endblock %}

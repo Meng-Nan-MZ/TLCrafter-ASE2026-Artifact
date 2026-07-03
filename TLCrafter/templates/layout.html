@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+
+  <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='main.css') }}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.3/font/bootstrap-icons.css">
+
+  <style>
+    /* 顶部模型 Tabs 样式 */
+    .model-tabs-container {
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid #dee2e6;
+        padding-bottom: 10px;
+        margin-bottom: 15px;
+    }
+
+    .model-list {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 5px;
+        padding-bottom: 2px; /* 预留滚动条空间 */
+        margin-right: 10px;
+        scrollbar-width: thin;
+    }
+
+    .model-list::-webkit-scrollbar {
+        height: 4px;
+    }
+    .model-list::-webkit-scrollbar-thumb {
+        background-color: #ccc;
+        border-radius: 4px;
+    }
+
+    .model-tab {
+        white-space: nowrap;
+        border-radius: 20px;
+        padding: 5px 15px;
+        font-size: 0.9rem;
+        cursor: pointer;
+        border: 1px solid #ddd;
+        background-color: #f8f9fa;
+        color: #555;
+        transition: all 0.2s;
+        position: relative;
+    }
+
+    .model-tab:hover {
+        background-color: #e9ecef;
+    }
+
+    .model-tab.active {
+        background-color: #0d6efd;
+        color: white;
+        border-color: #0d6efd;
+    }
+
+    .add-model-btn {
+        width: 35px;
+        height: 35px;
+        border-radius: 50%;
+        border: 1px dashed #aaa;
+        background: white;
+        color: #555;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: all 0.2s;
+    }
+    .add-model-btn:hover {
+        background-color: #e9ecef;
+        border-color: #0d6efd;
+        color: #0d6efd;
+    }
+
+    /* 删除按钮（仅在激活且非默认时显示，可根据需求调整） */
+    .delete-model-icon {
+        font-size: 0.7rem;
+        margin-left: 8px;
+        opacity: 0.7;
+    }
+    .delete-model-icon:hover {
+        opacity: 1;
+        color: #ffcccc;
+    }
+
+    /* 新增：导航栏标题绝对居中 */
+    .navbar-brand-centered {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        /* 限制最大宽度，防止盖住右边的 Settings 按钮或左边的汉堡菜单 */
+        max-width: 60%;
+        /* 超长文本处理：不换行，超出显示省略号 */
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: center;
+    }
+  </style>
+
+  <title>nl2stl</title>
+</head>
+
+<body>
+  <header class="site-header">
+    <nav class="navbar navbar-expand-md navbar-dark bg-steel fixed-top">
+      <div class="container-fluid px-4">
+       <a class="navbar-brand navbar-brand-centered" href="/" title="A Framework for Translating Unstructured Natural Language to Temporal Logics with Large Language Models">
+        A Framework for Translating Unstructured Natural Language to Temporal Logics with Large Language Models</a>
+        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarToggle"
+          aria-controls="navbarToggle" aria-expanded="false" aria-label="Toggle navigation">
+          <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse ms-auto" id="navbarToggle">
+        <div class="navbar-nav">
+            <a class="nav-item nav-link me-3" href="{{ url_for('batch_upload') }}">
+              <i class="bi bi-collection-play-fill"></i> Batch Upload
+            </a>
+            <a class="nav-item nav-link" href="#" data-bs-toggle="modal" data-bs-target="#settingsModal" onclick="loadSettings()">
+                <i class="bi bi-gear-fill"></i> Settings
+            </a>
+        </div>
+      </div>
+      </div>
+    </nav>
+  </header>
+
+  <main role="main" class="container-fluid p-0">
+      {% block content %}{% endblock %}
+  </main>
+
+  <div class="modal fade" id="settingsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Model Configuration</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+
+        <div class="modal-body">
+          <div class="model-tabs-container">
+            <div class="model-list" id="modelListContainer">
+                </div>
+            <button class="add-model-btn" onclick="addNewModel()" title="Add New Model">
+                <i class="bi bi-plus-lg"></i>
+            </button>
+          </div>
+
+          <form id="settingsForm">
+            <input type="hidden" id="current_editing_model" value="">
+
+            <div class="mb-3">
+              <label for="conf_api_base" class="form-label">API Base URL</label>
+              <input type="text" class="form-control" id="conf_api_base" placeholder="https://api.example.com/v1">
+            </div>
+
+           <div class="mb-3">
+              <label for="conf_api_key" class="form-label">API Key / Token</label>
+              <div class="input-group">
+                <input type="password" class="form-control" id="conf_api_key" placeholder="sk-...">
+                <button class="btn btn-outline-secondary" type="button" onclick="toggleApiKeyVisibility()">
+                  <i class="bi bi-eye-slash" id="togglePasswordIcon"></i>
+                </button>
+              </div>
+              <div class="form-text">Saved locally in config.json</div>
+            </div>
+
+            <div class="row">
+                <div class="col-6 mb-3">
+                  <label for="conf_tries" class="form-label">Default Tries</label>
+                  <input type="number" class="form-control" id="conf_tries" min="1" max="5">
+                </div>
+                <div class="col-6 mb-3">
+                  <label for="conf_temp" class="form-label">Default Temperature</label>
+                  <input type="number" class="form-control" id="conf_temp" step="0.1" min="0" max="1.0">
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <small class="text-muted" id="model_edit_hint">Editing: ...</small>
+                <div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="renameCurrentModel()">
+                        <i class="bi bi-pencil-square"></i> Rename
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteCurrentModel()">
+                        <i class="bi bi-trash"></i> Delete
+                    </button>
+                </div>
+             </div>
+          </form>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary" onclick="saveSettings()">Save All Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"
+    integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM" crossorigin="anonymous">
+  </script>
+
+  <script>
+    // 全局变量，存储从后端获取的完整配置对象
+    // 结构预期: { "models": { "deepseek": {...}, "gpt-3.5": {...} } }
+    let globalConfig = { models: {} };
+    let activeModelName = "";
+
+    // 默认配置模板
+    const defaultModelConfig = {
+        api_base: "https://api.linyinet.asia/v1",
+        api_key: "",
+        num_tries: 3,
+        temperature: 0.2
+    };
+
+    /**
+     * 切换 API Key 的显示/隐藏状态
+     */
+    function toggleApiKeyVisibility() {
+        const input = document.getElementById('conf_api_key');
+        const icon = document.getElementById('togglePasswordIcon');
+
+        if (input.type === "password") {
+            // 切换为可见
+            input.type = "text";
+            icon.classList.remove('bi-eye-slash');
+            icon.classList.add('bi-eye');
+        } else {
+            // 切换为隐藏
+            input.type = "password";
+            icon.classList.remove('bi-eye');
+            icon.classList.add('bi-eye-slash');
+        }
+    }
+
+    /**
+     * 1. 加载设置入口
+     */
+    function loadSettings() {
+        fetch('/get_config')
+            .then(response => response.json())
+            .then(data => {
+                if (!data.models) {
+                    console.log("Detected legacy config, migrating...");
+                    // 假设旧数据是 deepseek 的配置，或者创建一个默认的
+                    globalConfig = {
+                        models: {
+                            "deepseek": { ...data }, // 保留旧数据
+                            "gpt-3.5-turbo": { ...defaultModelConfig } // 补充一个默认
+                        }
+                    };
+                    // 如果旧数据是空的，初始化默认值
+                    if (!data.api_base) {
+                        globalConfig.models["deepseek"] = { ...defaultModelConfig };
+                    }
+                } else {
+                    globalConfig = data;
+                }
+
+                // 确保至少有一个模型
+                if (Object.keys(globalConfig.models).length === 0) {
+                    globalConfig.models["deepseek"] = { ...defaultModelConfig };
+                }
+
+                // 默认选中第一个模型
+                const modelNames = Object.keys(globalConfig.models);
+                activeModelName = modelNames[0];
+
+                renderTabs();
+                fillForm(activeModelName);
+            })
+            .catch(error => {
+                console.error('Error loading settings:', error);
+                // 出错时初始化默认
+                globalConfig = { models: { "deepseek": { ...defaultModelConfig } } };
+                activeModelName = "deepseek";
+                renderTabs();
+                fillForm(activeModelName);
+            });
+    }
+
+    /**
+     * 2. 渲染顶部 Tabs
+     */
+    function renderTabs() {
+        const container = document.getElementById('modelListContainer');
+        container.innerHTML = ""; // 清空
+
+        Object.keys(globalConfig.models).forEach(name => {
+            const span = document.createElement("div");
+            span.className = `model-tab ${name === activeModelName ? 'active' : ''}`;
+            span.innerText = name;
+            span.onclick = () => switchModel(name);
+            container.appendChild(span);
+        });
+    }
+
+    /**
+     * 3. 切换模型逻辑
+     */
+    function switchModel(newModelName) {
+        if (newModelName === activeModelName) return;
+
+        // A. 切换前，先保存当前表单的数据到内存变量 globalConfig 中
+        saveFormToMemory(activeModelName);
+
+        // B. 切换焦点
+        activeModelName = newModelName;
+
+        // C. 更新 UI
+        renderTabs();
+        fillForm(activeModelName);
+    }
+
+    /**
+     * 4. 将表单数据填充到输入框
+     */
+    function fillForm(modelName) {
+        const config = globalConfig.models[modelName] || defaultModelConfig;
+
+        document.getElementById('current_editing_model').value = modelName;
+        document.getElementById('model_edit_hint').innerText = `Editing: ${modelName}`;
+
+        document.getElementById('conf_api_base').value = config.api_base || '';
+        document.getElementById('conf_api_key').value = config.api_key || '';
+        document.getElementById('conf_tries').value = config.num_tries || 1;
+        document.getElementById('conf_temp').value = config.temperature || 0.2;
+
+        const input = document.getElementById('conf_api_key');
+        const icon = document.getElementById('togglePasswordIcon');
+        if (input.type === "text") {
+            input.type = "password";
+            icon.classList.remove('bi-eye');
+            icon.classList.add('bi-eye-slash');
+        }
+    }
+
+    /**
+     * 5. 将当前输入框的数据暂存到内存对象
+     */
+    function saveFormToMemory(modelName) {
+        if (!globalConfig.models[modelName]) return;
+
+        globalConfig.models[modelName] = {
+            api_base: document.getElementById('conf_api_base').value,
+            api_key: document.getElementById('conf_api_key').value,
+            num_tries: parseInt(document.getElementById('conf_tries').value) || 3,
+            temperature: parseFloat(document.getElementById('conf_temp').value) || 0.2
+        };
+    }
+
+    /**
+     * 6. 添加新模型
+     */
+    function addNewModel() {
+        const name = prompt("Enter new model name (e.g., gpt-4):");
+        if (name && name.trim() !== "") {
+            const cleanName = name.trim();
+            if (globalConfig.models[cleanName]) {
+                alert("Model already exists!");
+                return;
+            }
+            // 保存当前正在编辑的数据
+            saveFormToMemory(activeModelName);
+
+            // 创建新条目
+            globalConfig.models[cleanName] = { ...defaultModelConfig };
+
+            // 切换到新模型
+            activeModelName = cleanName;
+            renderTabs();
+            fillForm(activeModelName);
+        }
+    }
+
+    /**
+     * 7. 删除当前模型
+     */
+    function deleteCurrentModel() {
+        const modelNames = Object.keys(globalConfig.models);
+        if (modelNames.length <= 1) {
+            alert("You must keep at least one model configuration.");
+            return;
+        }
+
+        if (confirm(`Are you sure you want to delete configuration for "${activeModelName}"?`)) {
+            delete globalConfig.models[activeModelName];
+
+            // 切换到剩下的第一个
+            activeModelName = Object.keys(globalConfig.models)[0];
+            renderTabs();
+            fillForm(activeModelName);
+        }
+    }
+
+    function renameCurrentModel() {
+        // 1. 先保存当前表单里的各项配置数据，防止用户改了参数还没点保存就点了重命名
+        saveFormToMemory(activeModelName);
+
+        // 2. 弹出输入框
+        const newName = prompt("Enter new name for this model:", activeModelName);
+
+        // 3. 验证输入
+        if (!newName || newName.trim() === "") {
+            return; // 用户取消或输入为空
+        }
+
+        const cleanName = newName.trim();
+
+        if (cleanName === activeModelName) {
+            return; // 名字没变
+        }
+
+        if (globalConfig.models[cleanName]) {
+            alert("A model with this name already exists!");
+            return;
+        }
+
+        // 4. 执行重命名逻辑 (复制数据 -> 删除旧key)
+        globalConfig.models[cleanName] = globalConfig.models[activeModelName];
+        delete globalConfig.models[activeModelName];
+
+        // 5. 更新当前激活的模型名
+        activeModelName = cleanName;
+
+        // 6. 刷新界面
+        renderTabs();
+        fillForm(activeModelName);
+    }
+
+    /**
+     * 8. 最终保存到后端
+     */
+    function saveSettings() {
+        // 1. 确保当前表单的数据也被写入内存
+        saveFormToMemory(activeModelName);
+
+        // 2. 发送到后端
+        // 注意：这里发送的是整个 globalConfig 对象，包含嵌套的 models 结构
+        fetch('/save_config', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(globalConfig),
+        })
+        .then(response => response.json())
+        .then(data => {
+            alert('Settings saved successfully!');
+            var modalEl = document.getElementById('settingsModal');
+            var modal = bootstrap.Modal.getInstance(modalEl);
+            modal.hide();
+        })
+        .catch((error) => {
+            console.error('Error:', error);
+            alert('Failed to save settings.');
+        });
+    }
+  </script>
+</body>
+</html>

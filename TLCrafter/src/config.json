@@ -1,0 +1,17 @@
+{
+    "models": {
+        "gpt-4o": {
+            "api_base": "",
+            "api_key": "",
+            "num_tries": 1,
+            "temperature": 0.2
+        },
+        "deepseek-v3": {
+            "api_base": "https://api.deepseek.com/v1",
+            "api_key": "",
+            "api_model_name": "deepseek-chat",
+            "num_tries": 1,
+            "temperature": 0.2
+        }
+    }
+}

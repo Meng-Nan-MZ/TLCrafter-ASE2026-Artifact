@@ -1,0 +1,993 @@
+{% extends "layout.html"%}
+{% block content %}
+
+<!-- Mermaid for visualization -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+<style>
+    html, body {
+        height: 100%;
+        overflow: hidden !important;  /* 禁用全局滚动条 */
+        background-color: #fafafa;
+    }
+
+    /* 调整顶部整体间距：缩小 Prompt 区域与顶部距离 */
+    .container-custom {
+        max-width: 85%;
+        margin: 0 auto;
+        height: calc(100vh - 10px);
+        overflow: hidden;
+        padding: 10px;
+    }
+
+    /* 动态自适应输入框 */
+    #nl {
+        min-height: 70px;
+        max-height: 250px;
+        overflow-y: auto;
+        resize: none;
+        white-space: pre-wrap;
+    }
+
+    textarea {
+        white-space: pre-wrap;
+        overflow-x: hidden !important;
+    }
+
+    /* Panel */
+    .dashboard-panel {
+        height: 48vh;
+        background: white;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* 标题背景栏 */
+    .panel-title-bar {
+        padding: 8px 15px;
+        border-bottom: 1px solid #eee;
+        background: #f1f1f1;
+        font-weight: 600;
+        border-radius: 5px 5px 0 0;
+    }
+
+    .panel-content {
+        overflow: hidden !important;     /* 不允许 panel 出现滚动条 */
+        flex: 1;
+        padding: 10px;
+        background: white;
+    }
+
+    .vis-container {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .code-view {
+        overflow: auto;
+        width: 100%;
+        height: 100%;
+        border: none;
+        background: #ffffff;
+        color: black;
+        font-size: 16px;
+        line-height: 1.45;
+    }
+
+    /* 去掉 padding，让图表能贴边显示 */
+    .vis-container {
+        width: 100%;
+        height: 100%;
+        overflow: hidden; /* 隐藏滚动条，我们用缩放来适应 */
+        padding: 0;       /* 移除内边距，最大化空间 */
+        background-color: #ffffff; /* 确保背景纯白 */
+        /* 居中布局 */
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    /* Mermaid 容器本身占满空间 */
+    .mermaid {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    /* 强制 SVG 填满容器并保持清晰度 */
+    #mermaid_graph svg {
+        height: 100% !important; /* 高度撑满 */
+        width: 100% !important;  /* 宽度撑满 */
+        max-width: none !important; /* 覆盖 Mermaid 默认的 max-width */
+        /* 保持纵横比，确保文字不会被拉扁 */
+        /* SVG 默认会有 preserveAspectRatio，这里无需额外设置，但确保尺寸够大 */
+    }
+
+    .dashboard-panel {
+        position: relative;
+        z-index: 0;  /* 让 overlay 的绝对定位基于 panel */
+    }
+
+    #check-overlay {
+        position: absolute;
+        top: 0; left: 0; right: 0; bottom: 0;
+        z-index: 9999 !important;
+        background: rgba(255,255,255,0.95);
+    }
+
+    /* 遮罩层：完全覆盖 dashboard-panel */
+    .loading-overlay {
+        position: absolute;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(255, 255, 255, 0.98); /* 高不透明度，彻底挡住 */
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        border-radius: 6px;
+    }
+
+    /* 轮次按钮 */
+    .round-btn {
+        margin-right: 4px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        border-radius: 4px !important;
+        padding: 2px 8px;
+    }
+    .round-btn.active-round {
+        border: 2px solid #555;
+        transform: scale(1.05);
+    }
+
+    /* 状态条 */
+    .status-bar {
+        font-size: 0.85rem;
+        padding: 8px 12px;
+        border-bottom: 1px solid #eee;
+        margin-left: 3px;
+    }
+    .status-valid { background: #d1e7dd; color: #0f5132; }
+    .status-invalid { background: #f8d7da; color: #842029; }
+
+    /* 推荐 Prompt 的高亮动画 */
+    .recommend-highlight {
+        border: 2px solid #0dcaf0 !important; /* 青色边框 */
+        box-shadow: 0 0 10px rgba(13, 202, 240, 0.5) !important;
+        background-color: #f0fdff !important;
+        transition: all 0.3s ease;
+    }
+
+    option.recommended-option {
+        background-color: #d1e7dd !important; /* 浅绿色背景 */
+        color: #0f5132 !important;            /* 深绿色文字 */
+        font-weight: bold !important;
+    }
+
+    /* 推理结果展示框的淡入动画 */
+    .fade-in {
+        animation: fadeIn 0.5s;
+    }
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+</style>
+
+<!-- Modal for Expert Dataset -->
+<div class="modal fade" id="examples" tabindex="-1" aria-labelledby="exampleModalLabel">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Expert Dataset</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="exampleList" class="list-group"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form method="POST">
+    <div class="container-custom">
+
+        <!-- Prompt 输入区 -->
+        <div class="row mb-2">
+            <div class="col-12">
+                <h2 style="float:left; margin-bottom:5px;">Natural Language</h2>
+                <button style="float:right; margin-top:3px;" class="btn btn-secondary"
+                        type="button" data-bs-toggle="modal" data-bs-target="#examples">
+                    <i class="bi bi-folder-fill"></i> Expert Dataset
+                </button>
+            </div>
+
+            <div class="col-12 mt-1">
+                <div class="form-floating">
+                    <textarea class="form-control"
+                              id="nl"
+                              name="nl"
+                              placeholder=""
+                              oninput="autoResizeTextarea(this)"
+                              onchange="deleteResult()"></textarea>
+                    <label for="nl">Translate this sentence to onionL:</label>
+                </div>
+            </div>
+        </div>
+
+        <!-- 控制栏 -->
+        <div class="row g-3 mb-2">
+            <div class="col-md-3">
+                <div class="input-group">
+                    <span class="input-group-text">Model:</span>
+                    <select class="form-control" name="models" id="models">
+                        {% for m in model_list %}
+                            <option value="{{ m }}">{{ m }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="input-group">
+                    <span class="input-group-text">Specification:</span>
+                    <select class="form-control" name="prompts" id="prompts">
+                        <option value="onion_stl">STL</option>
+                        <option value="onion_ltl">LTL</option>
+                        <option value="onion_ctl">CTL</option>
+                        <option value="spec_stl">nl2spec</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="col-md-6 d-flex justify-content-end align-items-center">
+                <!-- Auto Detect Button -->
+                <button type="button" class="btn btn-info text-white me-2" onclick="autoDetectPrompt()" title="Ask AI which logic fits best">
+                    <i class="bi bi-magic"></i> Auto Detect
+                    <span id="detect-spinner" class="spinner-border spinner-border-sm ms-1" style="display:none;"></span>
+                </button>
+                <!-- Translate Button -->
+                <button type="submit" class="btn btn-primary">
+                    Translate to OnionL
+                </button>
+            </div>
+        </div>
+        <div class="row mb-2" id="detection-result-row" style="display: none;">
+            <div class="col-12">
+                <div class="alert alert-info d-flex align-items-start fade-in" role="alert" style="margin-bottom: 0;">
+                    <i class="bi bi-robot me-3 fs-4"></i> <div class="flex-grow-1">
+                        <h6 class="alert-heading fw-bold mb-1">
+                            AI Recommendation: <span id="detect-type-display" class="text-primary"></span>
+                        </h6>
+                        <div class="small text-dark" id="detect-reason-display" style="white-space: pre-wrap;"></div>
+                    </div>
+                    <button type="button" class="btn-close" aria-label="Close" onclick="hideDetectionResult()"></button>
+                </div>
+            </div>
+        </div>
+        <!-- 语法树文本 + 可视化 -->
+        <div class="row g-3">
+
+            <!-- 左侧文本 -->
+            <div class="col-lg-6">
+               <div class="d-flex justify-content-between align-items-center panel-title-bar">
+                    <div class="d-flex align-items-center">
+                        <span class="me-3">OnionL Syntax Tree</span>
+                        <div id="round-tabs" class="btn-group"></div>
+                    </div>
+                   <button class="btn btn-sm btn-outline-danger" type="button" onclick="openFeedbackModal()" title="Fix manually with AI">
+                        Feedback
+                    </button>
+                </div>
+                <div class="dashboard-panel position-relative">
+                    <div id="check-overlay" class="loading-overlay" style="display: none;">
+                        <div class="text-center">
+                            <div class="spinner-border text-primary mb-2" role="status"></div>
+                            <h6 id="loading-text" class="fw-bold text-primary">Checking Syntax & Auto-Fixing...</h6>
+                            <div class="text-muted small">Please wait, optimizing structure...</div>
+                        </div>
+                    </div>
+                    <div class="panel-content d-flex flex-column" style="padding:0; height: 100%;">
+                        <div id="status-display" class="status-bar" style="display:none;"></div>
+                        <textarea id="onion_tree_text" class="code-view flex-grow-1 p-3" readonly>{{ final_output }}</textarea>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧 Mermaid 可视化 -->
+            <div class="col-lg-6">
+                <div class="d-flex justify-content-between align-items-center panel-title-bar">
+                    <span>Visualization</span>
+                </div>
+                <div class="dashboard-panel">
+                    <div class="panel-content vis-container">
+                        <div id="mermaid_graph" class="mermaid">
+                            graph TD; Ready-->Please Translate;
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Final result -->
+        <div class="row mt-2">
+            <div class="col-12">
+                <div class="d-flex justify-content-between align-items-center panel-title-bar">
+                    <span>Final Result</span>
+                    <button class="btn btn-sm btn-outline-primary" type="button" onclick="requestExplanation()" id="btn-explain" disabled>
+                        Explain Logic
+                    </button>
+                </div>
+                <div class="input-group">
+                    <input type="text" id="final-result-input" class="form-control font-monospace bg-white"
+                           readonly value="">
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+<div class="modal fade" id="explanationModal" tabindex="-1" aria-labelledby="explanationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="explanationModalLabel">
+                    <i class="bi bi-lightbulb-fill text-warning me-2"></i>Semantic Refinement
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning d-flex align-items-start mb-0" role="alert">
+                    <div class="flex-grow-1">
+                        <div id="modal-explanation-text" class="text-dark small" style="white-space: pre-wrap;">
+                            </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-success" onclick="adoptRefinement()">
+                    <i class="bi bi-check2-circle"></i> Adopt
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="feedbackModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-chat-dots"></i> Provide Feedback</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small">Tell the AI what is wrong with the current code structure (e.g., "The operator should be implies, not and").</p>
+                <textarea class="form-control" id="feedback-input" rows="4" placeholder="Enter your instructions here..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitFeedback()">
+                    Fix It
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    // 初始化 Mermaid 配置
+    // startOnLoad: false 表示手动控制渲染时机
+    /* 初始化 Mermaid */
+    mermaid.initialize({
+        startOnLoad: false, // 我们是手动调用的，所以设为 false
+        flowchart: {
+            useMaxWidth: false, // 【关键】禁用最大宽度限制，允许 SVG 填满容器
+            htmlLabels: true,
+            curve: 'basis'      // 可选：让连线更圆滑，看起来更高级
+        },
+        securityLevel: 'loose',
+    });
+
+    /**
+     * 读取文本框内容，解析语法树，并调用 Mermaid 进行渲染
+     */
+    function renderTree() {
+        const text = document.getElementById("onion_tree_text").value;
+        // 获取 prompt 类型
+        const promptType = document.getElementById("prompts").value;
+
+        const graphDiv = document.getElementById("mermaid_graph");
+
+        // Loading 动画
+        graphDiv.innerHTML = '<div class="text-center mt-5"><div class="spinner-border text-primary" role="status"></div><br>Generating Visualization...</div>';
+
+        fetch("/render_mermaid", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                tree_text: text,
+                prompt_type: promptType
+            })
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === "success") {
+                    // 1. 插入纯文本 Mermaid 代码
+                    graphDiv.innerHTML = data.mermaid_code;
+
+                    // 2. 清除 Mermaid 的处理标记
+                    graphDiv.removeAttribute("data-processed");
+
+                    // 3. 重新渲染
+                    mermaid.init(undefined, graphDiv).then(() => {
+                        // 【额外优化】渲染完成后，检查一下 SVG 是否存在，确保样式生效
+                        const svg = graphDiv.querySelector('svg');
+                        if (svg) {
+                            svg.style.height = "100%";
+                            svg.style.width = "100%";
+                        }
+                    });
+
+                } else {
+                    graphDiv.innerHTML = `<div class="alert alert-danger">Error: ${data.message}</div>`;
+                }
+            })
+            .catch(error => {
+                console.error("Error:", error);
+                graphDiv.innerHTML = '<div class="alert alert-danger">Network Error</div>';
+            });
+    }
+
+    function openFeedbackModal() {
+        // 只有当有代码时才允许反馈
+        const currentCode = document.getElementById("onion_tree_text").value;
+        if (!currentCode) {
+            alert("No code to fix yet.");
+            return;
+        }
+        document.getElementById("feedback-input").value = "";
+        var myModal = new bootstrap.Modal(document.getElementById('feedbackModal'));
+        myModal.show();
+    }
+
+    // 提交反馈并追加轮次
+    function submitFeedback() {
+        const feedback = document.getElementById("feedback-input").value;
+        if (!feedback.trim()) {
+            alert("Please enter feedback.");
+            return;
+        }
+
+        // 获取上下文
+        const currentCode = document.getElementById("onion_tree_text").value;
+        const promptType = document.getElementById("prompts").value;
+        const modelName = document.getElementById("models").value;
+        const originalNL = document.getElementById("nl").value;
+
+        // 关闭弹窗
+        const modalEl = document.getElementById('feedbackModal');
+        const modalInstance = bootstrap.Modal.getInstance(modalEl);
+        modalInstance.hide();
+
+        // 显示 Loading
+        const overlay = document.getElementById("check-overlay");
+        const loadingText = document.getElementById("loading-text");
+        overlay.style.display = "flex";
+        loadingText.innerText = "AI is applying your feedback...";
+
+        fetch("/submit_feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                code: currentCode,
+                feedback: feedback,
+                nl: originalNL,
+                model: modelName,
+                prompt_type: promptType,
+                current_round_count: roundsData.length // 告诉后端现在有几轮了
+            })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success" && data.new_round) {
+                // [核心逻辑] 直接追加新的一轮，不进行任何循环
+                roundsData.push(data.new_round);
+
+                // 重新渲染按钮栏
+                renderRoundButtons();
+
+                // 切换到最新生成的这一轮
+                switchRound(data.new_round.round_id);
+                switchRound(data.new_round.round_id); // 再次调用确保 Mermaid 刷新
+
+                // 如果修复后的代码有效，自动尝试更新右下角的 Final Result
+                if (data.new_round.is_valid) {
+                    currentValidCode = data.new_round.code;
+                    document.getElementById("btn-explain").disabled = false;
+
+                    // 转换公式
+                    fetch("/convert_code_to_formula", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            tree_text: data.new_round.code,
+                            prompt_type: promptType
+                        })
+                    })
+                    .then(res => res.json())
+                    .then(convertData => {
+                        if (convertData.status === "success") {
+                            const finalInput = document.getElementById("final-result-input");
+                            if (finalInput) finalInput.value = convertData.formula.replace(/\n/g, "");
+                        }
+                    });
+                }
+            } else {
+                alert("Feedback processing failed: " + (data.message || "Unknown error"));
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert("Network Error");
+        })
+        .finally(() => {
+            overlay.style.display = "none";
+        });
+    }
+
+    // 隐藏检测结果框
+    function hideDetectionResult() {
+        const row = document.getElementById("detection-result-row");
+        if(row) row.style.display = "none";
+    }
+
+    // 自动检测函数
+    function autoDetectPrompt() {
+        const nlText = document.getElementById("nl").value;
+        const modelName = document.getElementById("models").value;
+        const spinner = document.getElementById("detect-spinner");
+        const promptSelect = document.getElementById("prompts");
+
+        // 结果展示区域元素
+        const resultRow = document.getElementById("detection-result-row");
+        const typeDisplay = document.getElementById("detect-type-display");
+        const reasonDisplay = document.getElementById("detect-reason-display");
+
+        if (!nlText.trim()) {
+            alert("Please enter a sentence first.");
+            return;
+        }
+
+        // --- UI 重置 ---
+        spinner.style.display = "inline-block";
+        promptSelect.classList.remove("recommend-highlight");
+        hideDetectionResult();
+
+        // 清除旧的 option 高亮样式
+        Array.from(promptSelect.options).forEach(opt => {
+            opt.classList.remove("recommended-option");
+            opt.innerText = opt.innerText.replace(" (Recommended)", ""); // 防止文字重复堆叠
+        });
+
+        fetch("/detect_logic", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                nl: nlText,
+                model: modelName
+            })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                const recommended = data.recommended;
+                const reason = data.reason;
+
+                // 1. 选中推荐值
+                promptSelect.value = recommended;
+
+                // 2. 针对被选中的 Option 做样式突出
+                const selectedOption = promptSelect.options[promptSelect.selectedIndex];
+                if (selectedOption) {
+                    // 添加 CSS 类（改变背景/字体）
+                    selectedOption.classList.add("recommended-option");
+                    // 修改文字内容增加视觉标记 (兼容性最好的高亮方式)
+                    selectedOption.innerText += " (Recommended)";
+                }
+
+                // 3. 让 Select 框本身闪烁高亮（让用户不点开也能看到变化）
+                promptSelect.classList.add("recommend-highlight");
+                setTimeout(() => {
+                    promptSelect.classList.remove("recommend-highlight");
+                }, 2500); // 2.5秒后移除外框高亮，但保留Option内部的高亮
+
+                // 4. 展示理由
+                if (resultRow) {
+                    const displayMap = {
+                        "onion_stl": "STL",
+                        "onion_ltl": "LTL",
+                        "onion_ctl": "CTL",
+                        "stl": "STL"
+                    };
+                    typeDisplay.textContent = displayMap[recommended] || recommended;
+                    reasonDisplay.textContent = reason || "No detailed reason provided.";
+                    resultRow.style.display = "block";
+                }
+
+            } else {
+                console.error("Detection failed:", data.message);
+                alert("Could not detect logic type automatically.\nError: " + data.message);
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert("Network error during detection.");
+        })
+        .finally(() => {
+            spinner.style.display = "none";
+        });
+    }
+
+    /* 默认示例语法树 */
+    const defaultExample = `
+    `.trim();
+
+    /* 页面加载后自动填充示例 */
+    window.onload = function () {
+        const area = document.getElementById("onion_tree_text");
+        if (!area.value || area.value.trim().length === 0) {
+            area.value = defaultExample;
+        }
+    };
+
+    /* 初始化 */
+    document.getElementById("prompts").value = "{{prompts}}"
+    document.getElementById("models").value = "{{models}}"
+    document.getElementById("nl").textContent = htmlDecode("{{ input }}")
+
+    function htmlDecode(input) {
+        var doc = new DOMParser().parseFromString(input, "text/html");
+        return doc.documentElement.textContent;
+    }
+
+    function setLabel(elem) {
+        document.getElementById("temp_value").textContent =
+            (elem.value * 0.1).toFixed(2);
+    }
+
+    // 清空所有结果
+    function deleteResult() {
+        // 清空语法树文本区域
+        document.getElementById("onion_tree_text").value = "";
+
+        // 清空状态条
+        const statusDiv = document.getElementById("status-display");
+        statusDiv.style.display = "none";
+        statusDiv.innerHTML = "";
+
+        // 清空轮数按钮
+        document.getElementById("round-tabs").innerHTML = "";
+
+        // 清空 Mermaid 图
+        const mermaidBox = document.getElementById("mermaid_graph");
+        mermaidBox.innerHTML = `
+           graph TD; Ready-->Please Translate;
+        `;
+
+        // 清空最终结果
+        const finalInput = document.querySelector('input[readonly][class*="font-monospace"]');
+        if (finalInput) finalInput.value = "";
+
+        // 清空全局 roundsData（防止切换残留）
+        if (typeof roundsData !== "undefined") roundsData = [];
+
+        document.getElementById("btn-explain").disabled = true;
+        document.getElementById("modal-explanation-text").innerText = "";
+
+        // 隐藏遮罩动画（如果刚改变输入框时正在检查）
+        const overlay = document.getElementById("check-overlay");
+        overlay.style.display = "none";
+    }
+
+    /* 输入框动态高度 */
+    function autoResizeTextarea(elem) {
+        elem.style.height = "auto";
+        elem.style.height = elem.scrollHeight + "px";
+        if (elem.scrollHeight > 250) {
+            elem.style.height = "250px";
+            elem.style.overflowY = "auto";
+        }
+    }
+
+    /* Load examples */
+    function fillExamples() {
+        let examples = {{ examples | tojson }};
+        const list = document.querySelector("#exampleList");
+        list.innerHTML = "";    // 清空旧内容
+        console.log(examples)
+        examples.forEach(row => {
+            const nl = row[1];
+            const a1 = document.createElement("a");
+            a1.href = "#";
+            a1.classList.add("list-group-item", "list-group-item-action");
+            a1.setAttribute("data-bs-dismiss", "modal");
+            a1.onclick = () => {
+                const nlInput = document.getElementById("nl");
+                nlInput.value = nl;
+                deleteResult();
+                autoResizeTextarea(nlInput);
+            };
+
+            const p1 = document.createElement("p");
+            p1.classList.add("mb-1");
+            p1.textContent = nl;
+            a1.appendChild(p1);
+
+            list.appendChild(a1);
+        });
+    }
+
+    fillExamples();
+
+    // 全局存储历史数据
+    let roundsData = [];
+    // 当前生成通过后的中间结构
+    let currentValidCode = null;
+
+    // 页面加载完成后触发
+    window.addEventListener('load', function() {
+        const initialCode = document.getElementById("onion_tree_text").value;
+        const promptType = document.getElementById("prompts").value;
+        const modelName = document.getElementById("models").value;
+
+        // 判断条件：只有当这是 POST 提交回来的页面（有内容），且不是系统错误信息时
+        // 我们才启动自动检查流程
+        if (initialCode && initialCode.trim().length > 0 && !initialCode.trim().startsWith("Error")) {
+            startAutoCheckProcess(initialCode, promptType, modelName);
+        }
+    });
+
+    function startAutoCheckProcess(code, promptType, modelName) {
+        // 1. 立即显示遮罩，挡住初始代码，显示 Checking...
+        const overlay = document.getElementById("check-overlay");
+        overlay.style.display = "flex";
+
+        // 动态更新 Loading 文字，增加交互感
+        const loadingText = document.getElementById("loading-text");
+        setTimeout(() => { if(overlay.style.display!=='none') loadingText.innerText = "Verifying Logic..."; }, 1500);
+        setTimeout(() => { if(overlay.style.display!=='none') loadingText.innerText = "Applying Fixes..."; }, 3500);
+
+        // 2. 发起请求给 check_grammar (这一步包含了后端的循环修正)
+        fetch("/check_grammar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                tree_text: code,
+                prompt_type: promptType,
+                model: modelName
+            })
+        })
+        .then(res => res.json())
+        .then(data => {
+            // 强制等待至少 1.5 秒
+            return new Promise(resolve => {
+                setTimeout(() => resolve(data), 1000);
+            });
+        })
+        .then(data => {
+            // 渲染结果（你的原逻辑）
+            if (data.status === "success" && data.rounds) {
+                roundsData = data.rounds;
+                renderRoundButtons();
+                if (roundsData.length > 0) {
+                    const lastRound = roundsData[roundsData.length - 1];
+                    switchRound(lastRound.round_id);
+                    switchRound(lastRound.round_id);
+                    // ============================================
+                    //如果最后一轮是有效的，请求生成 Final Formula
+                    // ============================================
+                    if (lastRound.is_valid) {
+                        currentValidCode = lastRound.code;
+                        document.getElementById("btn-explain").disabled = false; // 启用按钮
+                        loadingText.innerText = "Generating Final Formula..."; // 更新加载提示
+                        return fetch("/convert_code_to_formula", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                tree_text: lastRound.code,
+                                prompt_type: promptType
+                            })
+                        }).then(res => res.json()); // 返回 Promise 进入下一个 then
+                    }
+                }
+            } else {
+                alert("Check failed: " + JSON.stringify(data));
+            }
+        }).then(convertData => {
+            // 处理转换结果
+            if (convertData && convertData.status === "success") {
+                const finalInput = document.getElementById("final-result-input");
+                if (finalInput) {
+                    // 去除可能存在的换行符，保持单行显示
+                    finalInput.value = convertData.formula.replace(/\n/g, "");
+                    // 可选：加一点高亮闪烁效果提示用户结果已更新
+                    finalInput.style.backgroundColor = "#e8f5e9";
+                    setTimeout(() => finalInput.style.backgroundColor = "white", 500);
+                }
+            } else if (convertData) {
+                console.warn("Conversion failed:", convertData.formula);
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            document.getElementById("loading-text").innerText = "Network Error";
+            document.getElementById("loading-text").classList.replace("text-primary", "text-danger");
+        })
+        .finally(() => {
+            overlay.style.display = "none";
+        });
+
+    }
+
+    // --- UI 渲染逻辑 ---
+    function renderRoundButtons() {
+        const container = document.getElementById("round-tabs");
+        container.innerHTML = ""; // 清空
+
+        roundsData.forEach(round => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `btn btn-sm round-btn ${round.is_valid ? 'btn-success' : 'btn-danger'}`;
+            btn.id = `btn-r${round.round_id}`;
+            let btnText = `R${round.round_id}`;
+            if (round.is_feedback) {
+                btnText += " (Fix)";
+            }
+            btn.innerText = btnText;
+            // 点击切换查看某一轮
+            btn.onclick = () => switchRound(round.round_id);
+
+            container.appendChild(btn);
+        });
+    }
+
+    function switchRound(roundId) {
+        const round = roundsData.find(r => r.round_id === roundId);
+        if (!round) return;
+
+        // 更新代码
+        document.getElementById("onion_tree_text").value = round.code;
+
+        // 更新状态条
+        const statusDiv = document.getElementById("status-display");
+        statusDiv.style.display = "block";
+        if (round.is_valid) {
+            statusDiv.className = "status-bar status-valid";
+            statusDiv.innerHTML = `<i class="bi bi-check-circle-fill me-2"></i> Valid Syntax`;
+        } else {
+            statusDiv.className = "status-bar status-invalid";
+            // 截断过长错误
+            let msg = round.msg.length > 80 ? round.msg.substring(0, 155) + "..." : round.msg;
+            statusDiv.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-2"></i> Error: ${msg}`;
+        }
+
+        // 更新按钮高亮
+        document.querySelectorAll(".round-btn").forEach(b => {
+            b.classList.remove("active-round");
+            // 非当前选中项变淡
+            if (b.id !== `btn-r${roundId}`) b.style.opacity = "0.6";
+            else b.style.opacity = "1";
+        });
+        document.getElementById(`btn-r${roundId}`).classList.add("active-round");
+
+        // 重新渲染图像
+        renderTree();
+    }
+
+    function requestExplanation() {
+        if (!currentValidCode) {
+            alert("No valid logic structure available yet. Please translate first.");
+            return;
+        }
+
+        const originalNL = document.getElementById("nl").value;
+        const modelName = document.getElementById("models").value;
+
+        const btn = document.getElementById("btn-explain");
+        const textDiv = document.getElementById("modal-explanation-text");
+
+        // 设置按钮 Loading 状态
+        const originalBtnHTML = btn.innerHTML; // 保存原始按钮内容
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Refining...`;
+
+        // 发起请求
+        fetch("/explain_meaning", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                tree_text: currentValidCode,
+                original_nl: originalNL,
+                model: modelName
+            })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.status === "success") {
+                // 填充内容
+                textDiv.innerText = data.explanation;
+
+                // 显示弹窗
+                var myModal = new bootstrap.Modal(document.getElementById('explanationModal'));
+                myModal.show();
+            } else {
+                alert("Error generating explanation: " + data.explanation);
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert("Network error occurred while fetching explanation.");
+        })
+        .finally(() => {
+            // 4. 恢复按钮状态
+            btn.disabled = false;
+            btn.innerHTML = `<i class="bi bi-translate"></i> Explain Logic`; // 恢复原样
+        });
+    }
+
+    function adoptRefinement() {
+        const fullText = document.getElementById("modal-explanation-text").innerText;
+
+        // 定义分隔符，必须与 prompt 中的格式保持一致
+        const separator = "Refined Natural Language:";
+
+        let newNL = "";
+
+        // 尝试提取
+        if (fullText.includes(separator)) {
+            // 取分隔符之后的部分并去除首尾空白
+            newNL = fullText.split(separator)[1].trim();
+        } else {
+            // 如果格式不匹配（极少数情况），询问用户是否复制全文
+            if(confirm("Could not automatically locate the refined sentence. Do you want to use the entire text?")) {
+                newNL = fullText;
+            } else {
+                return;
+            }
+        }
+
+        if (newNL) {
+            // 1. 赋值给输入框
+            newNL = newNL.replace(/^["'“]+|["'”]+$/g, '');
+            const nlInput = document.getElementById("nl");
+            nlInput.value = newNL;
+
+            // 2. 调整输入框高度
+            autoResizeTextarea(nlInput);
+
+            // 3. 触发清理（因为输入变了，之前的图和结果就不对应了）
+            deleteResult();
+
+            // 4. 关闭弹窗
+            var modalEl = document.getElementById('explanationModal');
+            var modal = bootstrap.Modal.getInstance(modalEl);
+            modal.hide();
+
+            //
+            nlInput.style.transition = "background-color 0.3s";
+            nlInput.style.backgroundColor = "#d1e7dd"; // 浅绿色
+            setTimeout(() => {
+                nlInput.style.backgroundColor = "";
+            }, 600);
+        }
+    }
+</script>
+
+{% endblock %}
